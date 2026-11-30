@@ -7,6 +7,8 @@
 
 - name: Resize the disk
   command: /root/resize-disk.sh
+  register: result
+  changed_when: "result.rc == 0 and 'Nothing to resize' not in result.stdout"
 
 - name: Install common packages
   dnf:
