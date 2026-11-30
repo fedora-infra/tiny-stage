@@ -45,8 +45,8 @@ Vagrant.configure(2) do |config|
     synced_folder = mdef.fetch(:synced_folder, "/vagrant")
     mdef.delete(:synced_folder)
     config.vm.define mname, autostart: autostart do |machine|
-      machine.vm.box_url = "https://download.fedoraproject.org/pub/fedora/linux/releases/43/Cloud/x86_64/images/Fedora-Cloud-Base-Vagrant-libvirt-43-1.6.x86_64.vagrant.libvirt.box"
-      machine.vm.box = "f43-cloud-libvirt"
+      machine.vm.box = "f44-cloud-libvirt"
+      machine.vm.box_url = "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Vagrant-libvirt-44-1.7.x86_64.vagrant.libvirt.box"
       machine.vm.hostname = "#{mname}.#{domain}"
 
       libvirt_def = {
