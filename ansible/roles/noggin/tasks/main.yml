@@ -13,10 +13,17 @@
       - python3-pip
       state: present
 
+- name: make the noggin directory
+  file:
+    path: /opt/noggin
+    state: directory
+    owner: vagrant
+    group: vagrant
+
 - name: get noggin
   git:
     repo: https://github.com/fedora-infra/noggin.git
-    dest: /vagrant/noggin
+    dest: /opt/noggin
   become: True
   become_user: vagrant
 
@@ -27,7 +34,7 @@
   register: poetry_output
   changed_when: "'No dependencies to install or update' not in poetry_output.stdout"
   args:
-    chdir: /vagrant/noggin
+    chdir: /opt/noggin
 
 - name: stuff noggin virtualenv into a variable
   shell:
@@ -37,7 +44,7 @@
   register: poetry_virtualenv_path
   changed_when: False
   args:
-    chdir: /vagrant/noggin
+    chdir: /opt/noggin
 
 - name: Install the bashrc
   copy:
@@ -65,8 +72,8 @@
 - name: compile the translations
   command:
     cmd: poetry run pybabel compile -d ./noggin/translations
-    chdir: /vagrant/noggin
-    creates: /vagrant/noggin/noggin/translations/fr_FR/LC_MESSAGES/messages.mo
+    chdir: /opt/noggin
+    creates: /opt/noggin/noggin/translations/fr_FR/LC_MESSAGES/messages.mo
   become: True
   become_user: vagrant
 
