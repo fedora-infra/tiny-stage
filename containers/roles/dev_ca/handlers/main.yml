@@ -1,0 +1,4 @@
+---
+- name: update CA trust
+  become: true
+  ansible.builtin.command: update-ca-trust

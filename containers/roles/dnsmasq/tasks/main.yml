@@ -1,0 +1,61 @@
+---
+- name: Create the dnsmasq configuration directory
+  ansible.builtin.file:
+    path: "{{ tinystage_dnsmasq_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Render the dnsmasq configuration
+  ansible.builtin.template:
+    src: dnsmasq.conf.j2
+    dest: "{{ tinystage_dnsmasq_dir }}/dnsmasq.conf"
+    mode: "0644"
+  notify:
+    - restart dnsmasq
+
+- name: Build the dnsmasq image
+  containers.podman.podman_image:
+    name: "{{ dnsmasq_image }}"
+    path: "{{ playbook_dir }}/build/dnsmasq"
+    state: build
+    force: false
+
+- name: Run dnsmasq
+  containers.podman.podman_container:
+    name: "{{ tinystage_dnsmasq_container }}"
+    hostname: "dnsmasq.{{ domain }}"
+    image: "{{ dnsmasq_image }}"
+    network: "{{ tinystage_network }}"
+    volume:
+      - "{{ tinystage_dnsmasq_dir }}/dnsmasq.conf:/etc/dnsmasq.conf:Z"
+    publish:
+      - "{{ tinystage_ingress_ip }}:{{ tinystage_dns_port }}:53"
+      - "{{ tinystage_ingress_ip }}:{{ tinystage_dns_port }}:53/udp"
+    state: started
+
+- name: Check that systemd-resolved is available
+  ansible.builtin.command: systemctl is-active systemd-resolved
+  register: tinystage_resolved_status
+  changed_when: false
+  failed_when: tinystage_resolved_status.stdout != "active"
+  when: tinystage_manage_dns | bool
+
+- name: Create the systemd-resolved drop-in directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: tinystage_manage_dns | bool
+
+- name: Point the tinystage domain at dnsmasq
+  become: true
+  ansible.builtin.template:
+    src: resolved.conf.j2
+    dest: /etc/systemd/resolved.conf.d/90-tinystage.conf
+    mode: "0644"
+  when: tinystage_manage_dns | bool
+  notify:
+    - reload systemd-resolved

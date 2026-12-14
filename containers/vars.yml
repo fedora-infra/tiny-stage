@@ -1,0 +1,70 @@
+---
+domain: tinystage.test
+
+ipa_admin_user: admin
+ipa_admin_password: password
+ipa_krb_master_password: password
+
+# Podman network used by every tinystage service.
+tinystage_network: tinystage
+tinystage_subnet: 10.89.42.0/24
+tinystage_gateway: 10.89.42.1
+
+# Runtime data (CA material, generated configs) lives outside the repository.
+tinystage_data_dir: "{{ playbook_dir | dirname }}/data"
+tinystage_ca_dir: "{{ tinystage_data_dir }}/ca"
+tinystage_dnsmasq_dir: "{{ tinystage_data_dir }}/dnsmasq"
+tinystage_traefik_dir: "{{ tinystage_data_dir }}/traefik"
+tinystage_test_dir: "{{ tinystage_data_dir }}/test-service"
+tinystage_host_apps_dir: "{{ tinystage_data_dir }}/host-apps"
+tinystage_hosts_snapshot: "{{ tinystage_data_dir }}/host_resolver/removed-hosts"
+tinystage_sysctl_snapshot: "{{ tinystage_data_dir }}/traefik/sysctl-original"
+
+# Everything is reached through Traefik on loopback. That is correct while
+# application processes run on this host. Change this if the ingress must be
+# reachable from other machines.
+tinystage_ingress_ip: 127.0.0.1
+tinystage_dns_port: 8053
+tinystage_manage_dns: true
+# Vagrant's hostmanager writes stale *.tinystage.test entries into /etc/hosts.
+# They take precedence over DNS, so remove them before using the Podman stack.
+# The removed lines are restored by teardown.yml.
+tinystage_clean_hosts_file: true
+tinystage_install_ca: true
+tinystage_unprivileged_port_start: 80
+
+# Pin these. Bumping an image should be a deliberate change.
+dnsmasq_image: tinystage-dnsmasq
+traefik_image: docker.io/library/traefik:v3.5
+test_service_image: docker.io/library/nginx:1.29-alpine
+
+# TCP routers use TLS passthrough by SNI. This keeps the certificate presented
+# by each backend service, so clients only need to trust the CA that signed it.
+traefik_tcp_routes:
+  - name: test
+    host: "test.{{ domain }}"
+    backend: "tinystage-test:443"
+  - name: ipa
+    host: "ipa.{{ domain }}"
+    backend: "tinystage-ipa:443"
+
+# Host applications under supervisor. Traefik terminates TLS for these using
+# the development wildcard certificate and forwards to the host gateway.
+# Example:
+# tinystage_apps:
+#   - name: myapp
+#     host: myapp.tinystage.test
+#     port: 5000
+#     scheme: http
+#     redirect_path: oidc/oidc_callback
+tinystage_apps: []
+
+# Endpoint checks run at the end of stack.yml.
+tinystage_https_checks:
+  - name: test
+    url: "https://test.{{ domain }}/"
+    cacert: "{{ tinystage_ca_dir }}/ca.crt"
+  - name: ipa
+    url: "https://ipa.{{ domain }}/"
+    cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"
+    follow: true

@@ -1,0 +1,52 @@
+---
+- name: Create the host resolver state directory
+  ansible.builtin.file:
+    path: "{{ tinystage_data_dir }}/host_resolver"
+    state: directory
+    mode: "0755"
+  when: tinystage_clean_hosts_file | bool
+
+- name: Back up /etc/hosts before changing it
+  become: true
+  ansible.builtin.copy:
+    src: /etc/hosts
+    dest: /etc/hosts.tinystage-backup
+    remote_src: true
+    force: false
+    mode: preserve
+  when: tinystage_clean_hosts_file | bool
+
+- name: Read /etc/hosts
+  ansible.builtin.slurp:
+    src: /etc/hosts
+  register: tinystage_hosts_file
+  when: tinystage_clean_hosts_file | bool
+
+- name: Check for the removed-entries snapshot
+  ansible.builtin.stat:
+    path: "{{ tinystage_hosts_snapshot }}"
+  register: tinystage_hosts_snapshot_stat
+  when: tinystage_clean_hosts_file | bool
+
+- name: Save stale tinystage entries before removing them
+  ansible.builtin.copy:
+    content: >-
+      {{
+        tinystage_hosts_file.content
+        | b64decode
+        | regex_findall('(?m)^(?!\s*#).*tinystage\.test.*$')
+        | join('\n')
+      }}
+    dest: "{{ tinystage_hosts_snapshot }}"
+    mode: "0644"
+  when:
+    - tinystage_clean_hosts_file | bool
+    - not tinystage_hosts_snapshot_stat.stat.exists
+
+- name: Remove stale tinystage entries from /etc/hosts
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^(?!\s*#).*tinystage\.test.*$'
+    state: absent
+  when: tinystage_clean_hosts_file | bool

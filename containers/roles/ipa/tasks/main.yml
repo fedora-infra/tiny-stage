@@ -1,0 +1,140 @@
+---
+- name: Create the IPA data directory
+  ansible.builtin.file:
+    path: "{{ ipa_data_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Build the FreeIPA image
+  containers.podman.podman_image:
+    name: "{{ ipa_image }}"
+    path: "{{ playbook_dir }}/build/ipa"
+    state: build
+    force: false
+
+- name: Run FreeIPA
+  containers.podman.podman_container:
+    name: "{{ ipa_container }}"
+    hostname: "{{ ipa_fqdn }}"
+    image: "{{ ipa_image }}"
+    network: "{{ tinystage_network }}"
+    volume:
+      - "{{ ipa_data_dir }}:/data:Z"
+    env:
+      IPA_SERVER_INSTALL_OPTS: >-
+        -a {{ ipa_admin_password }}
+        -r {{ ipa_realm }}
+        -p {{ ipa_krb_master_password }}
+        -n {{ domain }}
+        -U --no-ntp
+    state: started
+  no_log: true
+
+- name: Wait for FreeIPA to finish installing
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ ipa_container }}"
+      - ipactl
+      - status
+  register: ipa_status
+  changed_when: false
+  until: ipa_status.rc == 0
+  retries: "{{ ipa_install_wait_retries }}"
+  delay: "{{ ipa_install_wait_delay }}"
+
+- name: Authenticate as the IPA admin
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - -i
+      - "{{ ipa_container }}"
+      - kinit
+      - "{{ ipa_admin_user }}@{{ ipa_realm }}"
+    stdin: "{{ ipa_admin_password }}\n"
+  changed_when: false
+  no_log: true
+
+- name: Remove the admin account expiration date
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ ipa_container }}"
+      - ipa
+      - user-mod
+      - admin
+      - --setattr
+      - krbPasswordExpiration=
+  register: ipa_user_mod_result
+  changed_when: ipa_user_mod_result.rc == 0
+  failed_when: >-
+    ipa_user_mod_result.rc != 0
+    and ipa_user_mod_result.stderr != "ipa: ERROR: no modifications to be performed"
+
+- name: Destroy the admin ticket
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ ipa_container }}"
+      - kdestroy
+      - -A
+  changed_when: false
+
+- name: Check for a clean IPA backup
+  ansible.builtin.stat:
+    path: "{{ ipa_data_dir }}/var/lib/ipa/backup/backup-clean"
+  register: ipa_backup
+
+- name: Create a clean IPA backup
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ ipa_container }}"
+      - sh
+      - -c
+      - >-
+        ipa-backup &&
+        mv /data/var/lib/ipa/backup/ipa-full* /data/var/lib/ipa/backup/backup-clean
+  when: not ipa_backup.stat.exists
+
+- name: Wait for the IPA CA certificate
+  ansible.builtin.wait_for:
+    path: "{{ ipa_data_dir }}/etc/ipa/ca.crt"
+    state: present
+
+- name: Copy the IPA CA certificate to a stable location
+  ansible.builtin.copy:
+    src: "{{ ipa_data_dir }}/etc/ipa/ca.crt"
+    dest: "{{ ipa_data_dir }}/ca.crt"
+    remote_src: true
+    mode: "0644"
+
+- name: Install the IPA CA into the system trust store
+  become: true
+  ansible.builtin.copy:
+    src: "{{ ipa_data_dir }}/ca.crt"
+    dest: /etc/pki/ca-trust/source/anchors/tinystage-ipa-ca.crt
+    mode: "0644"
+  notify:
+    - update CA trust
+
+- name: Check whether the dummy data has been created
+  ansible.builtin.stat:
+    path: "{{ ipa_data_dir }}/var/log/dummy-data.log"
+  register: ipa_dummy_data_log
+
+- name: Create the IPA dummy data
+  ansible.builtin.shell:
+    cmd: >-
+      podman exec -i {{ ipa_container }} python3 - >
+      {{ ipa_data_dir }}/var/log/dummy-data.log.tmp &&
+      mv {{ ipa_data_dir }}/var/log/dummy-data.log.tmp
+      {{ ipa_data_dir }}/var/log/dummy-data.log
+    stdin: "{{ lookup('ansible.builtin.template', 'create_dummy_data.py.j2') }}"
+  when: not ipa_dummy_data_log.stat.exists
+  no_log: true

@@ -1,0 +1,57 @@
+{% if tinystage_apps | length > 0 %}
+tls:
+  certificates:
+    - certFile: /etc/traefik/certs/server.crt
+      keyFile: /etc/traefik/certs/server.key
+{% endif %}
+
+tcp:
+  routers:
+{% for route in traefik_tcp_routes %}
+    {{ route.name }}:
+      entryPoints:
+        - websecure
+      rule: "HostSNI(`{{ route.host }}`)"
+      service: {{ route.name }}
+      tls:
+        passthrough: true
+{% endfor %}
+  services:
+{% for route in traefik_tcp_routes %}
+    {{ route.name }}:
+      loadBalancer:
+        servers:
+          - address: "{{ route.backend }}"
+{% endfor %}
+
+http:
+  routers:
+    redirect-to-https:
+      entryPoints:
+        - web
+      rule: "PathPrefix(`/`)"
+      middlewares:
+        - redirect-to-https
+      service: noop@internal
+{% for app in tinystage_apps %}
+    {{ app.name }}:
+      entryPoints:
+        - websecure
+      rule: "Host(`{{ app.host }}`)"
+      service: {{ app.name }}
+      tls: {}
+{% endfor %}
+{% if tinystage_apps | length > 0 %}
+  services:
+{% for app in tinystage_apps %}
+    {{ app.name }}:
+      loadBalancer:
+        servers:
+          - url: "{{ app.scheme | default('http') }}://host.containers.internal:{{ app.port }}"
+{% endfor %}
+{% endif %}
+  middlewares:
+    redirect-to-https:
+      redirectScheme:
+        scheme: https
+        permanent: true

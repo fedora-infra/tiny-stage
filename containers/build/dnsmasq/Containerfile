@@ -1,0 +1,8 @@
+FROM registry.fedoraproject.org/fedora:44
+
+RUN dnf install -y dnsmasq \
+    && dnf clean all
+
+EXPOSE 53/tcp 53/udp
+
+CMD ["dnsmasq", "-d"]

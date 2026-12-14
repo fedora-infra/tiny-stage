@@ -1,0 +1,8 @@
+---
+ipa_container: tinystage-ipa
+ipa_image: tinystage-ipa
+ipa_fqdn: "ipa.{{ domain }}"
+ipa_data_dir: "{{ tinystage_data_dir }}/ipa"
+ipa_realm: "{{ domain | upper }}"
+ipa_install_wait_retries: 90
+ipa_install_wait_delay: 10

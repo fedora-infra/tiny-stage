@@ -1,0 +1,4 @@
+---
+- name: restart traefik
+  ansible.builtin.command: "podman restart {{ tinystage_traefik_container }}"
+  changed_when: true

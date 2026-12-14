@@ -1,0 +1,26 @@
+---
+- name: Create the test service configuration directory
+  ansible.builtin.file:
+    path: "{{ tinystage_test_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Render the test service configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "{{ tinystage_test_dir }}/default.conf"
+    mode: "0644"
+  notify:
+    - restart test service
+
+- name: Run the test service
+  containers.podman.podman_container:
+    name: "{{ tinystage_test_container }}"
+    hostname: "test.{{ domain }}"
+    image: "{{ test_service_image }}"
+    pull: missing
+    network: "{{ tinystage_network }}"
+    volume:
+      - "{{ tinystage_ca_dir }}:/certs:Z"
+      - "{{ tinystage_test_dir }}/default.conf:/etc/nginx/conf.d/default.conf:Z"
+    state: started

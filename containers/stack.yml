@@ -1,0 +1,42 @@
+---
+- name: Deploy the tinystage Podman foundation
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars_files:
+    - vars.yml
+
+  roles:
+    - role: podman_network
+    - role: dev_ca
+    - role: host_resolver
+    - role: dnsmasq
+    - role: test_service
+    - role: traefik
+    - role: ipa
+
+  post_tasks:
+    - name: Flush the resolver cache
+      become: true
+      ansible.builtin.command: resolvectl flush-caches
+      changed_when: false
+
+    - name: Verify that the test hostname resolves to the local ingress
+      ansible.builtin.command: resolvectl query "test.{{ domain }}"
+      register: tinystage_dns_check
+      changed_when: false
+      failed_when: tinystage_ingress_ip not in tinystage_dns_check.stdout
+
+    - name: Verify HTTPS endpoints through Traefik
+      ansible.builtin.command:
+        cmd: >-
+          curl --silent --show-error --fail
+          {% if item.follow | default(false) %}--location{% endif %}
+          --cacert "{{ item.cacert }}"
+          "{{ item.url }}"
+      loop: "{{ tinystage_https_checks }}"
+      register: tinystage_https_check
+      changed_when: false
+      retries: 30
+      delay: 2
+      until: tinystage_https_check.rc == 0

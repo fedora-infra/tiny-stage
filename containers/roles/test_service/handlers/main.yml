@@ -1,0 +1,4 @@
+---
+- name: restart test service
+  ansible.builtin.command: "podman restart {{ tinystage_test_container }}"
+  changed_when: true
