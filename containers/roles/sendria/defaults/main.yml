@@ -1,0 +1,4 @@
+---
+sendria_container: tinystage-sendria
+sendria_image: tinystage-sendria
+sendria_data_dir: "{{ tinystage_data_dir }}/sendria"

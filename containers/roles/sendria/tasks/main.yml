@@ -1,0 +1,43 @@
+---
+- name: Create the Sendria data directory
+  ansible.builtin.file:
+    path: "{{ sendria_data_dir }}"
+    state: directory
+
+- name: Build the Sendria image
+  containers.podman.podman_image:
+    name: "{{ sendria_image }}"
+    path: "{{ playbook_dir }}/build/sendria"
+    state: build
+    force: false
+
+- name: Run Sendria
+  containers.podman.podman_container:
+    name: "{{ sendria_container }}"
+    hostname: "sendria.{{ domain }}"
+    image: "{{ sendria_image }}"
+    pull: missing
+    network: "{{ tinystage_network }}"
+    volume:
+      - "{{ sendria_data_dir }}:/data:Z"
+    publish:
+      - "{{ tinystage_ingress_ip }}:1025:1025"
+      - "{{ tinystage_ingress_ip }}:8080:8080"
+    state: started
+
+- name: Wait for the Sendria SMTP port
+  ansible.builtin.wait_for:
+    host: "{{ tinystage_ingress_ip }}"
+    port: 1025
+    state: started
+    timeout: 60
+
+- name: Wait for the Sendria web UI
+  ansible.builtin.uri:
+    url: "http://{{ tinystage_ingress_ip }}:8080/"
+    status_code: 200
+  register: sendria_web
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: sendria_web.status == 200

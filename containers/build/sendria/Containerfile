@@ -1,0 +1,21 @@
+FROM registry.fedoraproject.org/fedora:44
+
+RUN dnf install -y python3-pip \
+    && dnf clean all
+
+RUN python3 -m venv /opt/sendria \
+    && /opt/sendria/bin/pip install --upgrade pip \
+    && /opt/sendria/bin/pip install sendria \
+    && SITE=$(/opt/sendria/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))') \
+    && sed -i "s|ROOT_DIR = pathlib.Path(pkgutil.get_loader('sendria').get_filename()).parent|ROOT_DIR = pathlib.Path(__file__).resolve().parent|" "$SITE/sendria/config.py" \
+    && sed -i 's|        loop = asyncio.get_event_loop()|        loop = asyncio.new_event_loop()\n        asyncio.set_event_loop(loop)|' "$SITE/sendria/cli.py"
+
+EXPOSE 1025 8080
+VOLUME /data
+
+CMD ["/opt/sendria/bin/sendria", \
+     "--db", "/data/mails.sqlite", \
+     "--http-ip", "0.0.0.0", \
+     "--http-port", "8080", \
+     "--smtp-ip", "0.0.0.0", \
+     "--smtp-port", "1025"]

@@ -17,6 +17,8 @@
     - role: ipsilon
     - role: auth_apps
     - role: host_apps
+    - role: rabbitmq
+    - role: sendria
 
   post_tasks:
     - name: Flush the resolver cache
@@ -43,3 +45,14 @@
       retries: 30
       delay: 2
       until: tinystage_https_check.rc == 0
+
+    - name: Verify HTTP endpoints
+      ansible.builtin.uri:
+        url: "{{ item.url }}"
+        status_code: 200
+      loop: "{{ tinystage_http_checks }}"
+      register: tinystage_http_check
+      changed_when: false
+      retries: 30
+      delay: 2
+      until: tinystage_http_check.status == 200

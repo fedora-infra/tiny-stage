@@ -11,13 +11,7 @@
       containers.podman.podman_container:
         name: "{{ item }}"
         state: absent
-      loop:
-        - tinystage-traefik
-        - tinystage-auth
-        - tinystage-ipsilon
-        - tinystage-ipa
-        - tinystage-test
-        - tinystage-dnsmasq
+      loop: "{{ tinystage_containers }}"
 
     - name: Remove the tinystage network
       containers.podman.podman_network:

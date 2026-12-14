@@ -5,6 +5,17 @@ ipa_admin_user: admin
 ipa_admin_password: password
 ipa_krb_master_password: password
 
+# Containers removed by teardown.yml.
+tinystage_containers:
+  - tinystage-traefik
+  - tinystage-sendria
+  - tinystage-rabbitmq
+  - tinystage-auth
+  - tinystage-ipsilon
+  - tinystage-ipa
+  - tinystage-test
+  - tinystage-dnsmasq
+
 # Podman network used by every tinystage service.
 tinystage_network: tinystage
 tinystage_subnet: 10.89.42.0/24
@@ -90,3 +101,9 @@ tinystage_https_checks:
   - name: fasjson
     url: "https://fasjson.{{ domain }}/fasjson/"
     cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"
+
+tinystage_http_checks:
+  - name: rabbitmq
+    url: "http://{{ tinystage_ingress_ip }}:15672/"
+  - name: sendria
+    url: "http://{{ tinystage_ingress_ip }}:8080/"

@@ -1,0 +1,120 @@
+---
+- name: Create the RabbitMQ data directory
+  ansible.builtin.file:
+    path: "{{ rabbitmq_data_dir }}"
+    state: directory
+
+- name: Run RabbitMQ
+  containers.podman.podman_container:
+    name: "{{ rabbitmq_container }}"
+    hostname: "tinystage.{{ domain }}"
+    image: "{{ rabbitmq_image }}"
+    pull: missing
+    network: "{{ tinystage_network }}"
+    volume:
+      - "{{ rabbitmq_data_dir }}:/var/lib/rabbitmq:Z,U"
+    publish:
+      - "{{ tinystage_ingress_ip }}:5672:5672"
+      - "{{ tinystage_ingress_ip }}:15672:15672"
+    env:
+      RABBITMQ_DEFAULT_USER: "{{ rabbitmq_user }}"
+      RABBITMQ_DEFAULT_PASS: "{{ rabbitmq_password }}"
+      RABBITMQ_DEFAULT_VHOST: /
+    state: started
+  no_log: true
+
+- name: Wait for RabbitMQ to start
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ rabbitmq_container }}"
+      - rabbitmqctl
+      - status
+  register: rabbitmq_status
+  changed_when: false
+  until: rabbitmq_status.rc == 0
+  retries: 60
+  delay: 2
+
+- name: Ensure the RabbitMQ vhosts exist
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ rabbitmq_container }}"
+      - rabbitmqctl
+      - add_vhost
+      - "{{ item }}"
+  loop: "{{ rabbitmq_vhosts }}"
+  register: rabbitmq_vhost
+  changed_when: false
+  failed_when: >-
+    rabbitmq_vhost.rc != 0
+    and "already exists" not in (rabbitmq_vhost.stdout + rabbitmq_vhost.stderr)
+
+- name: Ensure the messaging user exists
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ rabbitmq_container }}"
+      - rabbitmqctl
+      - add_user
+      - "{{ rabbitmq_user }}"
+      - "{{ rabbitmq_password }}"
+  register: rabbitmq_user_add
+  changed_when: rabbitmq_user_add.rc == 0
+  failed_when: >-
+    rabbitmq_user_add.rc != 0
+    and "already exists" not in (rabbitmq_user_add.stdout + rabbitmq_user_add.stderr)
+  no_log: true
+
+- name: Ensure the messaging user password is correct
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ rabbitmq_container }}"
+      - rabbitmqctl
+      - change_password
+      - "{{ rabbitmq_user }}"
+      - "{{ rabbitmq_password }}"
+  changed_when: false
+  no_log: true
+
+- name: Ensure the messaging user is an administrator
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ rabbitmq_container }}"
+      - rabbitmqctl
+      - set_user_tags
+      - "{{ rabbitmq_user }}"
+      - administrator
+  changed_when: false
+
+- name: Ensure the messaging user has permissions on each vhost
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ rabbitmq_container }}"
+      - rabbitmqctl
+      - set_permissions
+      - -p
+      - "{{ item }}"
+      - "{{ rabbitmq_user }}"
+      - ".*"
+      - ".*"
+      - ".*"
+  loop: "{{ rabbitmq_vhosts }}"
+  changed_when: false
+
+- name: Verify the RabbitMQ management port
+  ansible.builtin.wait_for:
+    host: "{{ tinystage_ingress_ip }}"
+    port: 15672
+    state: started
+    timeout: 60
