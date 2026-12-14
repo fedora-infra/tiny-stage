@@ -27,7 +27,6 @@ configure_source_path() {
 configure_source_path
 
 if [ -f /conf/.configured ] && [ -f /etc/ipa/default.conf ]; then
-    systemctl restart httpd.service 2>/dev/null || true
     exit 0
 fi
 
@@ -82,5 +81,3 @@ if [ ! -f /conf/.configured ]; then
     kdestroy -A
     touch /conf/.configured
 fi
-
-systemctl restart httpd.service

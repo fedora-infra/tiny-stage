@@ -71,6 +71,9 @@ COPY ipsilon/install.sh /usr/local/bin/install.sh
 COPY common/start.sh /usr/local/bin/start.sh
 COPY common/ipa-client-enroll.sh /usr/local/bin/ipa-client-enroll.sh
 RUN chmod 0755 /usr/local/bin/install.sh /usr/local/bin/start.sh /usr/local/bin/ipa-client-enroll.sh \
+    && mkdir -p /etc/systemd/system/httpd.service.d \
+    && printf '[Unit]\nAfter=tinystage-first-boot.service\n' \
+        > /etc/systemd/system/httpd.service.d/tinystage-first-boot.conf \
     && systemctl enable httpd.service tinystage-first-boot.service
 
 EXPOSE 80 443
