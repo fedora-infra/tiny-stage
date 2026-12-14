@@ -13,6 +13,7 @@
         state: absent
       loop:
         - tinystage-traefik
+        - tinystage-auth
         - tinystage-ipsilon
         - tinystage-ipa
         - tinystage-test

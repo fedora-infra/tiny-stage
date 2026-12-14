@@ -1,0 +1,21 @@
+---
+auth_container: tinystage-auth
+auth_image: tinystage-auth
+auth_fqdn: "auth.{{ domain }}"
+auth_data_dir: "{{ tinystage_data_dir }}/auth"
+auth_conf_dir: "{{ auth_data_dir }}/conf"
+auth_log_dir: "{{ auth_data_dir }}/log"
+
+auth_cert: "{{ auth_conf_dir }}/certs/server.pem"
+auth_key: "{{ auth_conf_dir }}/certs/server.key"
+auth_cert_container: /conf/certs/server.pem
+auth_key_container: /conf/certs/server.key
+
+fasjson_fqdn: "fasjson.{{ domain }}"
+fasjson_cert: "{{ auth_conf_dir }}/certs/fasjson.pem"
+fasjson_key: "{{ auth_conf_dir }}/certs/fasjson.key"
+fasjson_keytab: "{{ auth_conf_dir }}/fasjson.keytab"
+fasjson_cert_container: /conf/certs/fasjson.pem
+fasjson_key_container: /conf/certs/fasjson.key
+fasjson_keytab_container: /conf/fasjson.keytab
+fasjson_service_principal: "HTTP/{{ fasjson_fqdn }}"

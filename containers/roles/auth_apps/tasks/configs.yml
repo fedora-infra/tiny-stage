@@ -1,0 +1,49 @@
+---
+- name: Create the auth application directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ auth_conf_dir }}"
+    - "{{ auth_conf_dir }}/certs"
+    - "{{ auth_conf_dir }}/httpd"
+    - "{{ tinystage_host_apps_dir }}"
+
+- name: Create the auth application log directory
+  ansible.builtin.file:
+    path: "{{ auth_log_dir }}"
+    state: directory
+
+- name: Render the auth virtual host
+  ansible.builtin.template:
+    src: auth.conf.j2
+    dest: "{{ auth_conf_dir }}/httpd/auth.conf"
+    mode: "0644"
+  notify:
+    - restart auth container
+
+- name: Render the fasjson virtual host
+  ansible.builtin.template:
+    src: fasjson.conf.j2
+    dest: "{{ auth_conf_dir }}/httpd/fasjson.conf"
+    mode: "0644"
+  notify:
+    - restart auth container
+
+- name: Render the Noggin configuration
+  ansible.builtin.template:
+    src: noggin.cfg.j2
+    dest: "{{ auth_conf_dir }}/noggin.cfg"
+    mode: "0644"
+  notify:
+    - restart auth container
+  no_log: true
+
+- name: Render the test-auth configuration
+  ansible.builtin.template:
+    src: test-auth.conf.py.j2
+    dest: "{{ auth_conf_dir }}/test-auth.conf.py"
+    mode: "0644"
+  notify:
+    - restart auth container

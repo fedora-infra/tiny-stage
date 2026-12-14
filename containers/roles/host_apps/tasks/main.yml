@@ -1,0 +1,34 @@
+---
+- name: Create the host application secrets directory
+  ansible.builtin.file:
+    path: "{{ host_apps_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Check for existing host application client secrets
+  ansible.builtin.stat:
+    path: "{{ host_apps_dir }}/{{ item.name }}.json"
+  loop: "{{ tinystage_apps }}"
+  register: host_apps_secrets
+
+- name: Register host applications with Ipsilon
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ host_apps_container }}"
+      - /opt/oidc-register/bin/oidc-register
+      - --debug
+      - --output-file
+      - "/host-apps/{{ item.item.name }}.json"
+      - "{{ host_apps_ipsilon_url }}"
+      - "https://{{ item.item.host }}/{{ item.item.redirect_path | default('oidc/oidc_callback') }}"
+  loop: "{{ host_apps_secrets.results }}"
+  when: not item.stat.exists
+  no_log: true
+
+- name: Restrict the host application client secrets
+  ansible.builtin.file:
+    path: "{{ host_apps_dir }}/{{ item.name }}.json"
+    mode: "0600"
+  loop: "{{ tinystage_apps }}"

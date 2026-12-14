@@ -1,0 +1,49 @@
+Listen 443 https
+
+WSGISocketPrefix /run/httpd/wsgi
+
+<VirtualHost _default_:443>
+    ServerName {{ auth_fqdn }}
+
+    ErrorLog /var/log/httpd/ssl_error_log
+    TransferLog /var/log/httpd/ssl_access_log
+    LogLevel info
+
+    SSLEngine on
+    SSLCipherSuite PROFILE=SYSTEM
+    SSLProxyCipherSuite PROFILE=SYSTEM
+    SSLCertificateFile {{ auth_cert_container }}
+    SSLCertificateKeyFile {{ auth_key_container }}
+
+    WSGIDaemonProcess noggin processes=2 threads=2 maximum-requests=500 \
+        display-name=%{GROUP} socket-timeout=2147483647 \
+        lang=C.UTF-8 locale=C.UTF-8 python-home=/opt/noggin/.venv
+    WSGIImportScript /srv/noggin.wsgi \
+        process-group=noggin application-group=%{GLOBAL}
+    WSGIScriptAlias /noggin /srv/noggin.wsgi
+    WSGIScriptReloading Off
+
+    <Location "/noggin">
+        WSGIProcessGroup noggin
+        WSGIApplicationGroup %{GLOBAL}
+        Require all granted
+    </Location>
+
+    WSGIDaemonProcess test-auth processes=1 threads=2 maximum-requests=500 \
+        display-name=%{GROUP} socket-timeout=2147483647 \
+        lang=C.UTF-8 locale=C.UTF-8 python-home=/opt/test-auth/venv
+    WSGIImportScript /srv/test-auth.wsgi \
+        process-group=test-auth application-group=%{GLOBAL}
+    WSGIScriptAlias /test-auth /srv/test-auth.wsgi
+    WSGIScriptReloading Off
+
+    <Location "/test-auth">
+        WSGIProcessGroup test-auth
+        WSGIApplicationGroup %{GLOBAL}
+        Require all granted
+    </Location>
+
+    RewriteEngine On
+    RewriteCond %{SERVER_PORT} !^443$
+    RewriteRule ^/test-auth/(.*) https://{{ auth_fqdn }}/test-auth/$1 [L,R=301,NC]
+</VirtualHost>

@@ -1,0 +1,141 @@
+---
+- name: Provision the auth service credentials
+  include_role:
+    name: ipa_service
+  vars:
+    ipa_service_fqdn: "{{ auth_fqdn }}"
+    ipa_service_cert_name: auth
+    ipa_service_cert_dest: "{{ auth_cert }}"
+    ipa_service_key_dest: "{{ auth_key }}"
+    ipa_service_keytab_dest: ""
+
+- name: Provision the fasjson service credentials
+  include_role:
+    name: ipa_service
+  vars:
+    ipa_service_fqdn: "{{ fasjson_fqdn }}"
+    ipa_service_cert_name: fasjson
+    ipa_service_keytab_name: fasjson
+    ipa_service_cert_dest: "{{ fasjson_cert }}"
+    ipa_service_key_dest: "{{ fasjson_key }}"
+    ipa_service_keytab_dest: "{{ fasjson_keytab }}"
+
+- name: Configure the Fasjson service delegation
+  block:
+    - name: Authenticate as the IPA admin
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - -i
+          - "{{ ipa_container }}"
+          - kinit
+          - "{{ ipa_admin_user }}@{{ ipa_realm }}"
+        stdin: "{{ ipa_admin_password }}\n"
+      changed_when: false
+      no_log: true
+
+    - name: Create the fasjson service delegation rule
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_container }}"
+          - ipa
+          - servicedelegationrule-add
+          - fasjson-delegation
+      register: fasjson_delegation_rule
+      changed_when: "'Added' in fasjson_delegation_rule.stdout"
+      failed_when: >-
+        fasjson_delegation_rule.rc != 0
+        and "already exists" not in (fasjson_delegation_rule.stdout + fasjson_delegation_rule.stderr)
+
+    - name: Add fasjson to the service delegation rule
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_container }}"
+          - ipa
+          - servicedelegationrule-add-member
+          - --principals
+          - "{{ fasjson_service_principal }}"
+          - fasjson-delegation
+      register: fasjson_delegation_member
+      changed_when: "'Member added' in fasjson_delegation_member.stdout"
+      failed_when: >-
+        fasjson_delegation_member.rc != 0
+        and "already a member" not in (fasjson_delegation_member.stdout + fasjson_delegation_member.stderr)
+
+    - name: Add the LDAP delegation target to the rule
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_container }}"
+          - ipa
+          - servicedelegationrule-add-target
+          - --servicedelegationtargets=ipa-ldap-delegation-targets
+          - fasjson-delegation
+      register: fasjson_delegation_ldap
+      changed_when: "'Number of targets added 1' in fasjson_delegation_ldap.stdout"
+      failed_when: >-
+        fasjson_delegation_ldap.rc != 0
+        and "already a member" not in (fasjson_delegation_ldap.stdout + fasjson_delegation_ldap.stderr)
+
+    - name: Create the HTTP delegation target
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_container }}"
+          - ipa
+          - servicedelegationtarget-add
+          - ipa-http-delegation-targets
+      register: fasjson_delegation_http_target
+      changed_when: "'Added' in fasjson_delegation_http_target.stdout"
+      failed_when: >-
+        fasjson_delegation_http_target.rc != 0
+        and "already exists" not in (fasjson_delegation_http_target.stdout + fasjson_delegation_http_target.stderr)
+
+    - name: Add IPA to the HTTP delegation target
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_container }}"
+          - ipa
+          - servicedelegationtarget-add-member
+          - ipa-http-delegation-targets
+          - --principals=HTTP/ipa.tinystage.test@{{ ipa_realm }}
+      register: fasjson_delegation_http_member
+      changed_when: "'Member added' in fasjson_delegation_http_member.stdout"
+      failed_when: >-
+        fasjson_delegation_http_member.rc != 0
+        and "already a member" not in (fasjson_delegation_http_member.stdout + fasjson_delegation_http_member.stderr)
+
+    - name: Add the HTTP delegation target to the rule
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_container }}"
+          - ipa
+          - servicedelegationrule-add-target
+          - --servicedelegationtargets=ipa-http-delegation-targets
+          - fasjson-delegation
+      register: fasjson_delegation_http_rule
+      changed_when: "'Number of targets added 1' in fasjson_delegation_http_rule.stdout"
+      failed_when: >-
+        fasjson_delegation_http_rule.rc != 0
+        and "already a member" not in (fasjson_delegation_http_rule.stdout + fasjson_delegation_http_rule.stderr)
+
+    - name: Destroy the admin ticket
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_container }}"
+          - kdestroy
+          - -A
+      changed_when: false

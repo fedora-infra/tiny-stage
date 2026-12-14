@@ -1,0 +1,56 @@
+<VirtualHost _default_:443>
+    ServerName {{ fasjson_fqdn }}
+
+    ErrorLog /var/log/httpd/fasjson_error_log
+    TransferLog /var/log/httpd/fasjson_access_log
+    LogLevel info
+
+    SSLEngine on
+    SSLCipherSuite PROFILE=SYSTEM
+    SSLProxyCipherSuite PROFILE=SYSTEM
+    SSLCertificateFile {{ fasjson_cert_container }}
+    SSLCertificateKeyFile {{ fasjson_key_container }}
+
+    WSGIDaemonProcess fasjson processes=4 threads=1 maximum-requests=500 \
+        display-name=%{GROUP} socket-timeout=2147483647 \
+        lang=C.UTF-8 locale=C.UTF-8 python-home=/opt/fasjson/venv
+    WSGIImportScript /srv/fasjson.wsgi \
+        process-group=fasjson application-group=%{GLOBAL}
+    WSGIScriptAlias /fasjson /srv/fasjson.wsgi
+    WSGIScriptReloading Off
+
+    <Location "/fasjson">
+        WSGIProcessGroup fasjson
+        WSGIApplicationGroup %{GLOBAL}
+        Require all granted
+        ErrorDocument 401 /fasjson/errors/401
+        ErrorDocument 403 /fasjson/errors/403
+        ErrorDocument 500 /fasjson/errors/500
+    </Location>
+
+    <LocationMatch "/fasjson/v[0-9]+/">
+        AuthType GSSAPI
+        AuthName "Kerberos Login"
+        GssapiUseSessions On
+        Session On
+        SessionCookieName fasjson_session path=/fasjson;httponly;secure;
+        SessionHeader FASJSONSESSION
+        GssapiSessionKey file:/run/fasjson/session.key
+        GssapiCredStore keytab:{{ fasjson_keytab_container }}
+        GssapiCredStore client_keytab:{{ fasjson_keytab_container }}
+        GssapiCredStore ccache:FILE:/run/fasjson/krb5ccache
+        GssapiImpersonate On
+        GssapiDelegCcacheDir /run/fasjson/ccaches
+        GssapiDelegCcachePerms mode:0660
+        GssapiUseS4U2Proxy on
+        GssapiAllowedMech krb5
+
+        Require valid-user
+
+        Header always append X-Frame-Options DENY
+        Header always append Content-Security-Policy "frame-ancestors 'none'"
+        Header unset Set-Cookie
+        Header unset ETag
+        FileETag None
+    </LocationMatch>
+</VirtualHost>

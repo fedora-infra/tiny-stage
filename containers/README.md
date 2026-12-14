@@ -53,6 +53,8 @@ The playbook:
 6. starts Traefik with TLS passthrough by SNI
 7. builds and starts FreeIPA
 8. joins Ipsilon to IPA and starts it under systemd
+9. starts the auth applications container (Fasjson, Noggin, and test-auth),
+   joins it to IPA, and registers test-auth with Ipsilon
 
 The first FreeIPA start takes several minutes. The play waits for `ipactl
 status` to become healthy and then creates the usual dummy users and groups.
@@ -70,6 +72,10 @@ resolvectl query ipsilon.tinystage.test
 curl --cacert ../data/ipa/ca.crt https://ipsilon.tinystage.test/idp
 curl --cacert ../data/ipa/ca.crt \
   https://ipsilon.tinystage.test/idp/openidc/.well-known/openid-configuration
+
+curl --cacert ../data/ipa/ca.crt https://auth.tinystage.test/noggin/
+curl --cacert ../data/ipa/ca.crt https://auth.tinystage.test/test-auth/
+curl --cacert ../data/ipa/ca.crt https://fasjson.tinystage.test/fasjson/
 ```
 
 Kerberos and GSSAPI work from the repository root, using the checked-in
@@ -150,12 +156,13 @@ Working:
 * FreeIPA container with dummy data and CA export
 * Ipsilon container joined to IPA, with GSSAPI, PAM, SSSD, OpenID, OpenIDC,
   and SAML2 enabled; its HTTP keytab and certificate are provisioned from IPA
+* auth applications container:
+  * Fasjson with GSSAPI, service delegation, its own keytab and certificate
+  * Noggin with the Fedora Accounts theme
+  * test-auth with automatic OIDC client registration against Ipsilon
 
 Not migrated yet:
 
-* Fasjson
-* Noggin
-* test-auth
 * RabbitMQ (with the `fedoramessages` user and vhost)
 * Sendria
-* host application routes and OIDC registration
+* host application routes

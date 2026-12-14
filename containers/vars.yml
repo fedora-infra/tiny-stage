@@ -50,6 +50,12 @@ traefik_tcp_routes:
   - name: ipsilon
     host: "ipsilon.{{ domain }}"
     backend: "tinystage-ipsilon:443"
+  - name: auth
+    host: "auth.{{ domain }}"
+    backend: "tinystage-auth:443"
+  - name: fasjson
+    host: "fasjson.{{ domain }}"
+    backend: "tinystage-auth:443"
 
 # Host applications under supervisor. Traefik terminates TLS for these using
 # the development wildcard certificate and forwards to the host gateway.
@@ -73,4 +79,14 @@ tinystage_https_checks:
     follow: true
   - name: ipsilon
     url: "https://ipsilon.{{ domain }}/idp"
+    cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"
+  - name: noggin
+    url: "https://auth.{{ domain }}/noggin/"
+    cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"
+    follow: true
+  - name: test-auth
+    url: "https://auth.{{ domain }}/test-auth/"
+    cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"
+  - name: fasjson
+    url: "https://fasjson.{{ domain }}/fasjson/"
     cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"

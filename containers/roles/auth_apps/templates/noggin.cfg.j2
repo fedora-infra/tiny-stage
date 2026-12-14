@@ -1,0 +1,49 @@
+TEMPLATES_AUTO_RELOAD = True
+
+FREEIPA_SERVERS = ['ipa.{{ domain }}']
+FREEIPA_CACERT = '/etc/ipa/ca.crt'
+
+FREEIPA_ADMIN_USER = '{{ ipa_admin_user }}'
+FREEIPA_ADMIN_PASSWORD = '{{ ipa_admin_password }}'
+
+THEME = "fas"
+
+FERNET_SECRET = b'G8ObvrpEEwbjWUO9rU1qAkDQRafAFd39heVKYf6TZi8='
+
+SECRET_KEY = b'monkiesmonkiesmonkiesmonkiesmonkies!!!1111monkies'
+
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SECURE = True
+
+PASSWORD_RESET_EXPIRATION = 10
+
+MAIL_DEFAULT_SENDER = "Noggin <noggin@{{ domain }}>"
+MAIL_SUPPRESS_SEND = True
+
+BASSET_URL = None
+SPAMCHECK_TOKEN_EXPIRATION = 60
+
+FEDORA_MESSAGING_ENABLED = False
+
+LOGGING = {
+    'version': 1,
+    'formatters': {'default': {
+        'format': '[%(asctime)s] %(levelname)s in %(module)s: %(message)s',
+    }},
+    'handlers': {
+        'wsgi': {
+            'class': 'logging.StreamHandler',
+            'stream': 'ext://flask.logging.wsgi_errors_stream',
+            'formatter': 'default'
+        },
+        'file': {
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': '/var/log/noggin/noggin.log',
+            'formatter': 'default'
+        },
+    },
+    'root': {
+        'level': 'INFO',
+        'handlers': ['wsgi', 'file']
+    }
+}
