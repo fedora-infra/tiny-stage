@@ -1,0 +1,208 @@
+---
+- name: Validate the ipa_service inputs
+  ansible.builtin.assert:
+    that:
+      - ipa_service_fqdn | length > 0
+      - ipa_service_cert_name | length > 0
+      - ipa_service_cert_dest | length > 0
+      - ipa_service_key_dest | length > 0
+    fail_msg: "ipa_service_fqdn, ipa_service_cert_name, ipa_service_cert_dest, and ipa_service_key_dest are required"
+
+- name: Check whether the destination certificate exists
+  ansible.builtin.stat:
+    path: "{{ ipa_service_cert_dest }}"
+  register: ipa_service_cert_dest_stat
+
+- name: Check whether the destination private key exists
+  ansible.builtin.stat:
+    path: "{{ ipa_service_key_dest }}"
+  register: ipa_service_key_dest_stat
+
+- name: Check whether the destination keytab exists
+  when: ipa_service_keytab_dest | length > 0
+  ansible.builtin.stat:
+    path: "{{ ipa_service_keytab_dest }}"
+  register: ipa_service_keytab_dest_stat
+
+- name: Check whether IPA has the certificate
+  ansible.builtin.stat:
+    path: "{{ ipa_service_cert_source }}"
+  register: ipa_service_cert_source_stat
+
+- name: Check whether IPA has the private key
+  ansible.builtin.stat:
+    path: "{{ ipa_service_key_source }}"
+  register: ipa_service_key_source_stat
+
+- name: Check whether IPA has the keytab
+  when: ipa_service_keytab_dest | length > 0
+  ansible.builtin.stat:
+    path: "{{ ipa_service_keytab_source }}"
+  register: ipa_service_keytab_source_stat
+
+- name: Provision the service credentials from IPA
+  when:
+    - not ipa_service_cert_dest_stat.stat.exists or not ipa_service_key_dest_stat.stat.exists or (ipa_service_keytab_dest | length > 0 and not ipa_service_keytab_dest_stat.stat.exists)
+    - not ipa_service_cert_source_stat.stat.exists or not ipa_service_key_source_stat.stat.exists or (ipa_service_keytab_dest | length > 0 and not ipa_service_keytab_source_stat.stat.exists)
+  block:
+    - name: Authenticate as the IPA admin
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - -i
+          - "{{ ipa_service_container }}"
+          - kinit
+          - "{{ ipa_service_admin_user }}@{{ ipa_service_realm }}"
+        stdin: "{{ ipa_service_admin_password }}\n"
+      changed_when: false
+      no_log: true
+
+    - name: Create the host in IPA
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_service_container }}"
+          - ipa
+          - host-add
+          - "{{ ipa_service_fqdn }}"
+          - --force
+      register: ipa_service_host_add
+      changed_when: ipa_service_host_add.rc == 0
+      failed_when: >-
+        ipa_service_host_add.rc != 0
+        and "already exists" not in (ipa_service_host_add.stdout + ipa_service_host_add.stderr)
+
+    - name: Create the service in IPA
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_service_container }}"
+          - ipa
+          - service-add
+          - "{{ ipa_service_principal }}"
+          - --force
+      register: ipa_service_add
+      changed_when: ipa_service_add.rc == 0
+      failed_when: >-
+        ipa_service_add.rc != 0
+        and "already exists" not in (ipa_service_add.stdout + ipa_service_add.stderr)
+
+    - name: Allow the IPA host to manage the service
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_service_container }}"
+          - ipa
+          - service-add-host
+          - --hosts=ipa.tinystage.test
+          - "{{ ipa_service_principal }}"
+      register: ipa_service_add_host
+      changed_when: ipa_service_add_host.rc == 0
+      failed_when: >-
+        ipa_service_add_host.rc != 0
+        and "already a member" not in (ipa_service_add_host.stdout + ipa_service_add_host.stderr)
+
+    - name: Create the keytab directory in the IPA container
+      when: ipa_service_keytab_dest | length > 0
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_service_container }}"
+          - mkdir
+          - -p
+          - /data/keytabs
+      changed_when: false
+
+    - name: Get the service keytab
+      when:
+        - ipa_service_keytab_dest | length > 0
+        - not ipa_service_keytab_source_stat.stat.exists
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_service_container }}"
+          - ipa-getkeytab
+          - -p
+          - "{{ ipa_service_principal }}"
+          - -k
+          - "/data/keytabs/{{ ipa_service_keytab_name }}.keytab"
+      changed_when: true
+
+    - name: Request the service certificate
+      when: not ipa_service_cert_source_stat.stat.exists or not ipa_service_key_source_stat.stat.exists
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_service_container }}"
+          - ipa-getcert
+          - request
+          - -f
+          - "/data/etc/pki/tls/certs/{{ ipa_service_cert_name }}.pem"
+          - -k
+          - "/data/etc/pki/tls/certs/{{ ipa_service_cert_name }}.key"
+          - -K
+          - "{{ ipa_service_principal }}"
+          - -N
+          - "{{ ipa_service_fqdn }}"
+          - -O
+          - root
+          - -o
+          - root
+      changed_when: true
+
+    - name: Wait for the service certificate
+      when: not ipa_service_cert_source_stat.stat.exists or not ipa_service_key_source_stat.stat.exists
+      ansible.builtin.wait_for:
+        path: "{{ ipa_service_cert_source }}"
+        state: present
+        timeout: 120
+
+    - name: Wait for the service private key
+      when: not ipa_service_cert_source_stat.stat.exists or not ipa_service_key_source_stat.stat.exists
+      ansible.builtin.wait_for:
+        path: "{{ ipa_service_key_source }}"
+        state: present
+        timeout: 120
+
+    - name: Destroy the admin ticket
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ ipa_service_container }}"
+          - kdestroy
+          - -A
+      changed_when: false
+
+- name: Install the service certificate
+  when: not ipa_service_cert_dest_stat.stat.exists
+  ansible.builtin.copy:
+    src: "{{ ipa_service_cert_source }}"
+    dest: "{{ ipa_service_cert_dest }}"
+    remote_src: true
+    mode: "0644"
+
+- name: Install the service private key
+  when: not ipa_service_key_dest_stat.stat.exists
+  ansible.builtin.copy:
+    src: "{{ ipa_service_key_source }}"
+    dest: "{{ ipa_service_key_dest }}"
+    remote_src: true
+    mode: "0600"
+
+- name: Install the service keytab
+  when:
+    - ipa_service_keytab_dest | length > 0
+    - not ipa_service_keytab_dest_stat.stat.exists
+  ansible.builtin.copy:
+    src: "{{ ipa_service_keytab_source }}"
+    dest: "{{ ipa_service_keytab_dest }}"
+    remote_src: true
+    mode: "0600"

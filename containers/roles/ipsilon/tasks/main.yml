@@ -1,0 +1,66 @@
+---
+- name: Create the Ipsilon data directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ ipsilon_conf_dir }}"
+    - "{{ ipsilon_conf_dir }}/certs"
+    - "{{ ipsilon_conf_dir }}/ipsilon"
+    - "{{ ipsilon_data_dir }}/data"
+
+- name: Provision the Ipsilon service credentials
+  include_role:
+    name: ipa_service
+  vars:
+    ipa_service_fqdn: "{{ ipsilon_fqdn }}"
+    ipa_service_cert_name: ipsilon
+    ipa_service_keytab_name: ipsilon
+    ipa_service_cert_dest: "{{ ipsilon_cert }}"
+    ipa_service_key_dest: "{{ ipsilon_key }}"
+    ipa_service_keytab_dest: "{{ ipsilon_keytab }}"
+
+- name: Build the Ipsilon image
+  containers.podman.podman_image:
+    name: "{{ ipsilon_image }}"
+    path: "{{ playbook_dir }}/build"
+    build:
+      file: ipsilon/Containerfile
+    state: build
+    force: false
+
+- name: Run Ipsilon
+  containers.podman.podman_container:
+    name: "{{ ipsilon_container }}"
+    hostname: "{{ ipsilon_fqdn }}"
+    image: "{{ ipsilon_image }}"
+    network: "{{ tinystage_network }}"
+    systemd: always
+    volume: "{{ ipsilon_volumes }}"
+    env:
+      IPA_ADMIN_PASSWORD: "{{ ipa_admin_password }}"
+      IPA_DOMAIN: "{{ domain }}"
+      IPA_REALM: "{{ ipa_realm }}"
+      IPSILON_SOURCE_DIR: "{{ ipsilon_source_dir }}"
+    state: started
+  no_log: true
+
+- name: Wait for Ipsilon to answer inside the container
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ ipsilon_container }}"
+      - curl
+      - -sk
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code}"
+      - https://localhost/idp
+  register: ipsilon_http_check
+  changed_when: false
+  until: ipsilon_http_check.stdout == "200"
+  retries: 60
+  delay: 5

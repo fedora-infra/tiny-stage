@@ -47,6 +47,9 @@ traefik_tcp_routes:
   - name: ipa
     host: "ipa.{{ domain }}"
     backend: "tinystage-ipa:443"
+  - name: ipsilon
+    host: "ipsilon.{{ domain }}"
+    backend: "tinystage-ipsilon:443"
 
 # Host applications under supervisor. Traefik terminates TLS for these using
 # the development wildcard certificate and forwards to the host gateway.
@@ -68,3 +71,6 @@ tinystage_https_checks:
     url: "https://ipa.{{ domain }}/"
     cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"
     follow: true
+  - name: ipsilon
+    url: "https://ipsilon.{{ domain }}/idp"
+    cacert: "{{ tinystage_data_dir }}/ipa/ca.crt"

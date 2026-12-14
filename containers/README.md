@@ -52,6 +52,7 @@ The playbook:
 5. starts a small nginx service as an ingress smoke test
 6. starts Traefik with TLS passthrough by SNI
 7. builds and starts FreeIPA
+8. joins Ipsilon to IPA and starts it under systemd
 
 The first FreeIPA start takes several minutes. The play waits for `ipactl
 status` to become healthy and then creates the usual dummy users and groups.
@@ -64,6 +65,21 @@ curl --cacert ../data/ca/ca.crt https://test.tinystage.test/
 
 resolvectl query ipa.tinystage.test
 curl --cacert ../data/ipa/ca.crt https://ipa.tinystage.test/
+
+resolvectl query ipsilon.tinystage.test
+curl --cacert ../data/ipa/ca.crt https://ipsilon.tinystage.test/idp
+curl --cacert ../data/ipa/ca.crt \
+  https://ipsilon.tinystage.test/idp/openidc/.well-known/openid-configuration
+```
+
+Kerberos and GSSAPI work from the repository root, using the checked-in
+`krb5.conf` and the IPA CA that the playbook places in
+`synced_folders/ipa/ipa/ca.crt`:
+
+```bash
+KRB5_CONFIG=krb5.conf sh -c 'echo password | kinit admin@TINYSTAGE.TEST'
+KRB5_CONFIG=krb5.conf curl --cacert data/ipa/ca.crt \
+  -u : --negotiate https://ipsilon.tinystage.test/idp/
 ```
 
 Container status:
@@ -88,6 +104,11 @@ traefik_tcp_routes:
 TLS passthrough means Traefik does not terminate TLS. The client sees the
 certificate from the backend, so the IPA CA (or the development CA for the
 smoke-test service) is the only certificate authority that needs to be trusted.
+Ipsilon runs systemd inside its container so that `ipa-client-install`, SSSD,
+and the first-boot configuration can use the normal service management path.
+Its configuration and state live under `../data/ipsilon`; the state directory
+is owned by the container's `ipsilon` user, so use `podman unshare` if you need
+to remove it from the host.
 
 Names resolve as follows:
 
@@ -127,10 +148,11 @@ Working:
 * Traefik with TLS passthrough
 * development CA and host trust
 * FreeIPA container with dummy data and CA export
+* Ipsilon container joined to IPA, with GSSAPI, PAM, SSSD, OpenID, OpenIDC,
+  and SAML2 enabled; its HTTP keytab and certificate are provisioned from IPA
 
 Not migrated yet:
 
-* Ipsilon (the existing Vagrant role still runs the full IPA-backed instance)
 * Fasjson
 * Noggin
 * test-auth

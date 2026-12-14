@@ -114,6 +114,25 @@
     remote_src: true
     mode: "0644"
 
+- name: Create the synced IPA directories
+  ansible.builtin.file:
+    path: "{{ playbook_dir | dirname }}/synced_folders/ipa/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - ""
+    - ipa
+
+- name: Copy the IPA CA for the host krb5.conf
+  ansible.builtin.copy:
+    src: "{{ ipa_data_dir }}/ca.crt"
+    dest: "{{ playbook_dir | dirname }}/synced_folders/ipa/{{ item }}"
+    remote_src: true
+    mode: "0644"
+  loop:
+    - ca.crt
+    - ipa/ca.crt
+
 - name: Install the IPA CA into the system trust store
   become: true
   ansible.builtin.copy:
