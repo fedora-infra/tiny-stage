@@ -1,0 +1,73 @@
+FROM registry.fedoraproject.org/fedora:44
+
+RUN dnf install -y \
+        httpd \
+        mod_ssl \
+        mod_session \
+        mod_auth_gssapi \
+        python3-mod_wsgi \
+        python3 \
+        python3-pip \
+        python3-devel \
+        gcc \
+        git \
+        poetry \
+        krb5-devel \
+        openldap-devel \
+        libffi-devel \
+        krb5-workstation \
+        freeipa-client \
+        sssd \
+        patchutils \
+        systemd \
+        procps-ng \
+        curl \
+    && dnf clean all
+
+# FASJSON
+RUN python3 -m venv /opt/fasjson/venv \
+    && /opt/fasjson/venv/bin/pip install --upgrade pip \
+    && /opt/fasjson/venv/bin/pip install fasjson
+
+# Noggin
+RUN git clone --depth 1 https://github.com/fedora-infra/noggin.git /opt/noggin \
+    && cd /opt/noggin \
+    && poetry config virtualenvs.in-project true \
+    && poetry install --without dev --extras deploy \
+    && poetry run pybabel compile -d /opt/noggin/noggin/translations
+
+# test-auth
+RUN git clone --depth 1 https://github.com/abompard/test-auth.git /opt/test-auth \
+    && python3 -m venv /opt/test-auth/venv \
+    && /opt/test-auth/venv/bin/pip install --upgrade pip \
+    && /opt/test-auth/venv/bin/pip install /opt/test-auth requests
+
+# oidc-register is used once to register test-auth with Ipsilon.
+RUN python3 -m venv /opt/oidc-register \
+    && /opt/oidc-register/bin/pip install --upgrade pip \
+    && /opt/oidc-register/bin/pip install oidc-register
+
+COPY auth/fasjson.wsgi /srv/fasjson.wsgi
+COPY auth/noggin.wsgi /srv/noggin.wsgi
+COPY auth/test-auth.wsgi /srv/test-auth.wsgi
+RUN chmod 0644 /srv/fasjson.wsgi /srv/noggin.wsgi /srv/test-auth.wsgi
+
+# The auth and fasjson vhosts are provided by Ansible through /conf.
+RUN rm -f /etc/httpd/conf.d/ssl.conf /etc/httpd/conf.d/welcome.conf \
+    && ln -sf /conf/httpd/auth.conf /etc/httpd/conf.d/auth.conf \
+    && ln -sf /conf/httpd/fasjson.conf /etc/httpd/conf.d/fasjson.conf
+
+COPY common/first-boot.service /etc/systemd/system/tinystage-first-boot.service
+COPY auth/install.sh /usr/local/bin/install.sh
+COPY common/start.sh /usr/local/bin/start.sh
+COPY common/ipa-client-enroll.sh /usr/local/bin/ipa-client-enroll.sh
+RUN chmod 0755 /usr/local/bin/install.sh /usr/local/bin/start.sh /usr/local/bin/ipa-client-enroll.sh \
+    && mkdir -p /etc/systemd/system/httpd.service.d \
+    && printf '[Unit]\nAfter=tinystage-first-boot.service\n' \
+        > /etc/systemd/system/httpd.service.d/tinystage-first-boot.conf \
+    && systemctl enable httpd.service tinystage-first-boot.service
+
+EXPOSE 80 443
+VOLUME /conf /tmp /run
+
+CMD ["/usr/local/bin/start.sh"]

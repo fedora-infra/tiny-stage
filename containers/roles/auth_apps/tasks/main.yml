@@ -1,0 +1,12 @@
+---
+- name: Configure the auth applications
+  ansible.builtin.import_tasks: configs.yml
+
+- name: Provision the auth application credentials
+  ansible.builtin.import_tasks: ipa.yml
+
+- name: Run the auth applications
+  ansible.builtin.import_tasks: container.yml
+
+- name: Verify the auth applications
+  ansible.builtin.import_tasks: verify.yml

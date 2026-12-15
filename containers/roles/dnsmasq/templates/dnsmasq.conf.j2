@@ -1,0 +1,12 @@
+# Managed by Ansible for tinystage.
+#
+# Every name under the tinystage domain points at the local ingress. This is
+# correct when application processes and their browsers run on this host. If
+# the ingress must be reachable from other machines, point this at a routable
+# address instead of 127.0.0.1.
+# Do not read the container's /etc/hosts. Podman puts host entries there, and
+# dnsmasq would prefer them over the wildcard below.
+no-hosts
+
+address=/.{{ domain }}/{{ tinystage_ingress_ip }}
+cache-size=1000

@@ -1,0 +1,17 @@
+---
+ipsilon_container: tinystage-ipsilon
+ipsilon_image: tinystage-ipsilon
+ipsilon_fqdn: "ipsilon.{{ domain }}"
+ipsilon_data_dir: "{{ tinystage_data_dir }}/ipsilon"
+ipsilon_conf_dir: "{{ ipsilon_data_dir }}/conf"
+ipsilon_service_principal: "HTTP/{{ ipsilon_fqdn }}"
+ipsilon_keytab: "{{ ipsilon_conf_dir }}/ipsilon.keytab"
+ipsilon_cert: "{{ ipsilon_conf_dir }}/certs/httpd.crt"
+ipsilon_key: "{{ ipsilon_conf_dir }}/certs/httpd.key"
+ipsilon_source_dir: ""
+
+ipsilon_base_volumes:
+  - "{{ ipsilon_conf_dir }}:/conf:Z"
+  - "{{ ipsilon_data_dir }}/data:/data:Z"
+ipsilon_volumes: >-
+  {{ ipsilon_base_volumes + ([ipsilon_source_dir + ':/src/ipsilon:Z'] if ipsilon_source_dir | length > 0 else []) }}

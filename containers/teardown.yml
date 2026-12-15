@@ -1,0 +1,120 @@
+---
+- name: Remove the tinystage Podman foundation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - vars.yml
+
+  tasks:
+    - name: Remove the stack containers
+      containers.podman.podman_container:
+        name: "{{ item }}"
+        state: absent
+      loop: "{{ tinystage_containers }}"
+
+    - name: Remove the tinystage network
+      containers.podman.podman_network:
+        name: "{{ tinystage_network }}"
+        state: absent
+
+    - name: Remove the tinystage sysctl drop-in
+      become: true
+      ansible.builtin.file:
+        path: /etc/sysctl.d/90-tinystage.conf
+        state: absent
+
+    - name: Check for the sysctl snapshot
+      ansible.builtin.stat:
+        path: "{{ tinystage_sysctl_snapshot }}"
+      register: tinystage_sysctl_snapshot_stat
+
+    - name: Read the original unprivileged port setting
+      ansible.builtin.slurp:
+        src: "{{ tinystage_sysctl_snapshot }}"
+      register: tinystage_sysctl_snapshot_content
+      when: tinystage_sysctl_snapshot_stat.stat.exists
+
+    - name: Restore the original unprivileged port setting
+      become: true
+      ansible.builtin.command: >-
+        sysctl -w net.ipv4.ip_unprivileged_port_start={{
+        tinystage_sysctl_snapshot_content.content | b64decode | trim }}
+      when: tinystage_sysctl_snapshot_stat.stat.exists
+
+    - name: Remove the sysctl snapshot
+      ansible.builtin.file:
+        path: "{{ tinystage_sysctl_snapshot }}"
+        state: absent
+      when: tinystage_sysctl_snapshot_stat.stat.exists
+
+    - name: Reload sysctl
+      become: true
+      ansible.builtin.command: sysctl --system
+      changed_when: false
+
+    - name: Check for the removed-hosts snapshot
+      ansible.builtin.stat:
+        path: "{{ tinystage_hosts_snapshot }}"
+      register: tinystage_hosts_snapshot_stat
+      when: tinystage_clean_hosts_file | bool
+
+    - name: Read the removed-hosts snapshot
+      ansible.builtin.slurp:
+        src: "{{ tinystage_hosts_snapshot }}"
+      register: tinystage_hosts_snapshot_content
+      when:
+        - tinystage_clean_hosts_file | bool
+        - tinystage_hosts_snapshot_stat.stat.exists
+
+    - name: Restore removed tinystage entries to /etc/hosts
+      become: true
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ item }}"
+        state: present
+      loop: "{{ (tinystage_hosts_snapshot_content.content | b64decode).splitlines() }}"
+      when:
+        - tinystage_clean_hosts_file | bool
+        - tinystage_hosts_snapshot_stat.stat.exists
+
+    - name: Remove the removed-hosts snapshot
+      ansible.builtin.file:
+        path: "{{ tinystage_hosts_snapshot }}"
+        state: absent
+      when: tinystage_clean_hosts_file | bool
+
+    - name: Remove the systemd-resolved drop-in
+      become: true
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d/90-tinystage.conf
+        state: absent
+      notify:
+        - reload systemd-resolved
+
+    - name: Remove the development CA from the system trust store
+      become: true
+      ansible.builtin.file:
+        path: /etc/pki/ca-trust/source/anchors/tinystage-dev-ca.crt
+        state: absent
+      notify:
+        - update CA trust
+
+    - name: Remove the IPA CA from the system trust store
+      become: true
+      ansible.builtin.file:
+        path: /etc/pki/ca-trust/source/anchors/tinystage-ipa-ca.crt
+        state: absent
+      notify:
+        - update CA trust
+
+  handlers:
+    - name: reload systemd-resolved
+      become: true
+      ansible.builtin.systemd_service:
+        name: systemd-resolved
+        state: reloaded
+
+    - name: update CA trust
+      become: true
+      ansible.builtin.command: update-ca-trust

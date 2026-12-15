@@ -1,0 +1,82 @@
+FROM registry.fedoraproject.org/fedora:44
+
+RUN dnf install -y \
+        ipsilon \
+        ipsilon-tools-ipa \
+        ipsilon-saml2 \
+        ipsilon-openid \
+        ipsilon-openidc \
+        ipsilon-authgssapi \
+        ipsilon-authform \
+        ipsilon-authpam \
+        ipsilon-infofas \
+        ipsilon-theme-Fedora \
+        httpd \
+        mod_auth_openidc \
+        mod_auth_gssapi \
+        python3-pam \
+        python3-dbus \
+        python3-freeipa \
+        freeipa-client \
+        sssd \
+        krb5-workstation \
+        sqlite \
+        openssl \
+        git \
+        patch \
+        patchutils \
+        systemd \
+        procps-ng \
+        curl \
+    && dnf clean all
+
+# Fedora-specific Ipsilon code (account scopes, FASJSON integration, ...).
+RUN git clone --depth 1 https://forge.fedoraproject.org/infra/ipsilon-fedora.git /opt/ipsilon-fedora \
+    && cd /opt/ipsilon-fedora \
+    && ./install.sh
+
+# CORS pre-flight support for the OpenIDC endpoints. Keep the patch
+# opportunistic: newer Ipsilon releases may already contain it.
+RUN curl -fsSL -o /tmp/ipsilon-cors.patch \
+        https://forge.fedoraproject.org/apps/ipsilon/commit/b885a3286bea111dccaff6c0182bd80a6c347f92.patch \
+    && cd "$(python3 -c 'import ipsilon, os; print(os.path.dirname(os.path.dirname(ipsilon.__file__)))')" \
+    && filterdiff --include '?/ipsilon/*' /tmp/ipsilon-cors.patch \
+        | patch -p1 --forward --fuzz=0 --reject-file=- --batch \
+    || true
+
+COPY ipsilon/krb5_ccache_file.conf /etc/krb5.conf.d/ccache_file
+
+RUN mkdir -p /conf/ipsilon /conf/certs /data/ipsilon /etc/httpd/conf \
+    && rm -rf /etc/ipsilon /var/lib/ipsilon \
+    && ln -s /conf/ipsilon /etc/ipsilon \
+    && ln -s /conf/certs/httpd.crt /etc/pki/tls/certs/localhost.crt \
+    && ln -s /conf/certs/httpd.key /etc/pki/tls/private/localhost.key \
+    && ln -s /data /var/lib/ipsilon \
+    && ln -s /conf/ipsilon.keytab /etc/httpd/conf/ipsilon.keytab
+
+COPY ipsilon/httpd.conf.patch /tmp/httpd.conf.patch
+RUN cd /etc/httpd && patch -p0 -F 0 -i /tmp/httpd.conf.patch \
+    && mkdir -p /var/log/httpd \
+    && sed -i \
+        -e 's|^ErrorLog "/proc/self/fd/1"|ErrorLog "/var/log/httpd/error_log"|' \
+        -e 's|^    CustomLog "/proc/self/fd/1" combined|    CustomLog "/var/log/httpd/access_log" combined|' \
+        /etc/httpd/conf/httpd.conf \
+    && sed -i \
+        -e 's|^ErrorLog /proc/self/fd/1|ErrorLog /var/log/httpd/ssl_error_log|' \
+        -e 's|^TransferLog /proc/self/fd/1|TransferLog /var/log/httpd/ssl_access_log|' \
+        /etc/httpd/conf.d/ssl.conf
+
+COPY common/first-boot.service /etc/systemd/system/tinystage-first-boot.service
+COPY ipsilon/install.sh /usr/local/bin/install.sh
+COPY common/start.sh /usr/local/bin/start.sh
+COPY common/ipa-client-enroll.sh /usr/local/bin/ipa-client-enroll.sh
+RUN chmod 0755 /usr/local/bin/install.sh /usr/local/bin/start.sh /usr/local/bin/ipa-client-enroll.sh \
+    && mkdir -p /etc/systemd/system/httpd.service.d \
+    && printf '[Unit]\nAfter=tinystage-first-boot.service\n' \
+        > /etc/systemd/system/httpd.service.d/tinystage-first-boot.conf \
+    && systemctl enable httpd.service tinystage-first-boot.service
+
+EXPOSE 80 443
+VOLUME /conf /data /tmp /run
+
+CMD ["/usr/local/bin/start.sh"]

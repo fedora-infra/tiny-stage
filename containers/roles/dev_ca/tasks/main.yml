@@ -1,0 +1,73 @@
+---
+- name: Create the CA directory
+  ansible.builtin.file:
+    path: "{{ tinystage_ca_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Generate the CA private key
+  community.crypto.openssl_privatekey:
+    path: "{{ tinystage_ca_dir }}/ca.key"
+    size: 3072
+    mode: "0600"
+
+- name: Generate the CA certificate signing request
+  community.crypto.openssl_csr:
+    path: "{{ tinystage_ca_dir }}/ca.csr"
+    privatekey_path: "{{ tinystage_ca_dir }}/ca.key"
+    common_name: "{{ tinystage_ca_common_name }}"
+    basic_constraints:
+      - "CA:TRUE"
+    basic_constraints_critical: true
+    key_usage:
+      - keyCertSign
+      - cRLSign
+    key_usage_critical: true
+    mode: "0644"
+
+- name: Generate the CA certificate
+  community.crypto.x509_certificate:
+    path: "{{ tinystage_ca_dir }}/ca.crt"
+    csr_path: "{{ tinystage_ca_dir }}/ca.csr"
+    privatekey_path: "{{ tinystage_ca_dir }}/ca.key"
+    provider: selfsigned
+    selfsigned_version: 3
+    selfsigned_not_after: "{{ tinystage_ca_not_after }}"
+    selfsigned_digest: sha256
+    mode: "0644"
+
+- name: Generate the wildcard service private key
+  community.crypto.openssl_privatekey:
+    path: "{{ tinystage_ca_dir }}/server.key"
+    size: 2048
+    mode: "0600"
+
+- name: Generate the wildcard service certificate signing request
+  community.crypto.openssl_csr:
+    path: "{{ tinystage_ca_dir }}/server.csr"
+    privatekey_path: "{{ tinystage_ca_dir }}/server.key"
+    common_name: "{{ tinystage_cert_common_name }}"
+    subject_alt_name: "{{ tinystage_cert_alt_names }}"
+    mode: "0644"
+
+- name: Generate the wildcard service certificate
+  community.crypto.x509_certificate:
+    path: "{{ tinystage_ca_dir }}/server.crt"
+    csr_path: "{{ tinystage_ca_dir }}/server.csr"
+    provider: ownca
+    ownca_path: "{{ tinystage_ca_dir }}/ca.crt"
+    ownca_privatekey_path: "{{ tinystage_ca_dir }}/ca.key"
+    ownca_version: 3
+    ownca_not_after: "{{ tinystage_cert_not_after }}"
+    ownca_digest: sha256
+    mode: "0644"
+
+- name: Install the development CA into the system trust store
+  become: true
+  ansible.builtin.copy:
+    src: "{{ tinystage_ca_dir }}/ca.crt"
+    dest: /etc/pki/ca-trust/source/anchors/tinystage-dev-ca.crt
+    mode: "0644"
+  when: tinystage_install_ca | bool
+  notify:
+    - update CA trust

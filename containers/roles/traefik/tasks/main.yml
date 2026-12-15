@@ -1,0 +1,73 @@
+---
+- name: Create the Traefik configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ tinystage_traefik_dir }}"
+    - "{{ tinystage_traefik_dir }}/dynamic"
+
+- name: Render the Traefik static configuration
+  ansible.builtin.template:
+    src: traefik.yml.j2
+    dest: "{{ tinystage_traefik_dir }}/traefik.yml"
+    mode: "0644"
+  notify:
+    - restart traefik
+
+- name: Render the Traefik dynamic configuration
+  ansible.builtin.template:
+    src: dynamic.yml.j2
+    dest: "{{ tinystage_traefik_dir }}/dynamic/routes.yml"
+    mode: "0644"
+  notify:
+    - restart traefik
+
+- name: Read the current unprivileged port setting
+  ansible.builtin.command: sysctl -n net.ipv4.ip_unprivileged_port_start
+  register: tinystage_sysctl_current
+  changed_when: false
+
+- name: Check for the sysctl snapshot
+  ansible.builtin.stat:
+    path: "{{ tinystage_sysctl_snapshot }}"
+  register: tinystage_sysctl_snapshot_stat
+
+- name: Save the original unprivileged port setting
+  ansible.builtin.copy:
+    content: "{{ tinystage_sysctl_current.stdout | trim }}\n"
+    dest: "{{ tinystage_sysctl_snapshot }}"
+    mode: "0644"
+  when: not tinystage_sysctl_snapshot_stat.stat.exists
+
+- name: Write the tinystage sysctl drop-in
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-tinystage.conf
+    content: |
+      net.ipv4.ip_unprivileged_port_start={{ tinystage_unprivileged_port_start }}
+    mode: "0644"
+
+- name: Apply the sysctl drop-in
+  become: true
+  ansible.builtin.command: sysctl --system
+  changed_when: false
+
+- name: Run Traefik
+  containers.podman.podman_container:
+    name: "{{ tinystage_traefik_container }}"
+    hostname: "traefik.{{ domain }}"
+    image: "{{ traefik_image }}"
+    pull: missing
+    network: "{{ tinystage_network }}"
+    publish:
+      - "{{ tinystage_ingress_ip }}:80:80"
+      - "{{ tinystage_ingress_ip }}:443:443"
+    volume:
+      - "{{ tinystage_traefik_dir }}/traefik.yml:/etc/traefik/traefik.yml:Z"
+      - "{{ tinystage_traefik_dir }}/dynamic:/etc/traefik/dynamic:Z"
+      - "{{ tinystage_ca_dir }}:/etc/traefik/certs:Z"
+    command:
+      - "--configFile=/etc/traefik/traefik.yml"
+    state: started

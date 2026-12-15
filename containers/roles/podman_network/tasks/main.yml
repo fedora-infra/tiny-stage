@@ -1,0 +1,8 @@
+---
+- name: Create the tinystage Podman network
+  containers.podman.podman_network:
+    name: "{{ tinystage_network }}"
+    driver: bridge
+    subnet: "{{ tinystage_subnet }}"
+    gateway: "{{ tinystage_gateway }}"
+    state: present

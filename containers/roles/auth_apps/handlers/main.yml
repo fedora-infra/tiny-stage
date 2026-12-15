@@ -1,0 +1,4 @@
+---
+- name: restart auth container
+  ansible.builtin.command: "podman restart {{ auth_container }}"
+  changed_when: true

@@ -1,0 +1,9 @@
+---
+tinystage_ca_common_name: "tinystage development CA"
+tinystage_ca_not_after: "+3650d"
+tinystage_cert_common_name: "*.{{ domain }}"
+tinystage_cert_not_after: "+825d"
+tinystage_cert_alt_names:
+  - "DNS:*.{{ domain }}"
+  - "DNS:{{ domain }}"
+  - "DNS:test.{{ domain }}"

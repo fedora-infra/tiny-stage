@@ -1,0 +1,9 @@
+---
+rabbitmq_container: tinystage-rabbitmq
+rabbitmq_image: docker.io/library/rabbitmq:4-management
+rabbitmq_data_dir: "{{ tinystage_data_dir }}/rabbitmq"
+rabbitmq_user: fedoramessages
+rabbitmq_password: fedoramessages
+rabbitmq_vhosts:
+  - /
+  - /fmn

@@ -1,0 +1,4 @@
+---
+host_apps_container: tinystage-auth
+host_apps_ipsilon_url: "https://ipsilon.{{ domain }}/idp/openidc/"
+host_apps_dir: "{{ tinystage_host_apps_dir }}"

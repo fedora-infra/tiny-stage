@@ -1,0 +1,29 @@
+---
+- name: Build the auth applications image
+  containers.podman.podman_image:
+    name: "{{ auth_image }}"
+    path: "{{ playbook_dir }}/build"
+    build:
+      file: auth/Containerfile
+    state: build
+    force: false
+
+- name: Run the auth applications
+  containers.podman.podman_container:
+    name: "{{ auth_container }}"
+    hostname: "{{ auth_fqdn }}"
+    network: "{{ tinystage_network }}"
+    network_aliases:
+      - "{{ fasjson_fqdn }}"
+    image: "{{ auth_image }}"
+    systemd: always
+    volume:
+      - "{{ auth_conf_dir }}:/conf:Z"
+      - "{{ auth_log_dir }}:/var/log/noggin:Z"
+      - "{{ tinystage_host_apps_dir }}:/host-apps:Z"
+    env:
+      IPA_ADMIN_PASSWORD: "{{ ipa_admin_password }}"
+      IPA_DOMAIN: "{{ domain }}"
+      IPA_REALM: "{{ ipa_realm }}"
+    state: started
+  no_log: true

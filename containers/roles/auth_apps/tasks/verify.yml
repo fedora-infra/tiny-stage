@@ -1,0 +1,59 @@
+---
+- name: Wait for Noggin
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ auth_container }}"
+      - curl
+      - -skL
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code}"
+      - https://localhost/noggin/
+  register: auth_noggin_check
+  changed_when: false
+  until: auth_noggin_check.stdout == "200"
+  retries: 60
+  delay: 5
+
+- name: Wait for test-auth
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ auth_container }}"
+      - curl
+      - -skL
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code}"
+      - https://localhost/test-auth/
+  register: auth_test_auth_check
+  changed_when: false
+  until: auth_test_auth_check.stdout == "200"
+  retries: 60
+  delay: 5
+
+- name: Wait for Fasjson
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - "{{ auth_container }}"
+      - curl
+      - -skL
+      - --resolve
+      - "{{ fasjson_fqdn }}:443:127.0.0.1"
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code}"
+      - "https://{{ fasjson_fqdn }}/fasjson/"
+  register: auth_fasjson_check
+  changed_when: false
+  until: auth_fasjson_check.stdout == "200"
+  retries: 60
+  delay: 5
